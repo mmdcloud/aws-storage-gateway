@@ -76,7 +76,7 @@ output "route53_inbound_resolver_ips" {
 
 output "cloudwatch_audit_log_group" {
   description = "CloudWatch log group ARN for Storage Gateway SMB file share audit logs"
-  value       = var.enable_smb_audit_logging && length(aws_cloudwatch_log_group.sgw_smb_audit) > 0 ? aws_cloudwatch_log_group.sgw_smb_audit[0].arn : null
+  value       = var.enable_smb_audit_logging && length(module.sgw_smb_audit_log_group) > 0 ? module.sgw_smb_audit_log_group[0].arn : null
 }
 
 # --- GCP Simulated On-Premise Client ---

@@ -809,7 +809,7 @@ module "storage_gateway" {
       admin_user_list         = length(var.smb_admin_users) > 0 ? var.smb_admin_users : null
       valid_user_list         = length(var.smb_valid_users) > 0 ? var.smb_valid_users : null
       invalid_user_list       = length(var.smb_invalid_users) > 0 ? var.smb_invalid_users : null
-      audit_destination_arn   = var.enable_smb_audit_logging && length(aws_cloudwatch_log_group.sgw_smb_audit) > 0 ? aws_cloudwatch_log_group.sgw_smb_audit[0].arn : null
+      audit_destination_arn   = var.enable_smb_audit_logging && length(module.sgw_smb_audit_log_group) > 0 ? module.sgw_smb_audit_log_group[0].arn : null
     }
   ]
 
@@ -837,16 +837,19 @@ module "smb_credentials_secret" {
 # =============================================================================
 # Day-2 Operations: CloudWatch Audit Logging & Performance Alarms
 # =============================================================================
-# CloudWatch Log Group for Storage Gateway SMB File Share Auditing
-resource "aws_cloudwatch_log_group" "sgw_smb_audit" {
+# CloudWatch Log Group Module for Storage Gateway SMB File Share Auditing
+module "sgw_smb_audit_log_group" {
   count             = var.enable_smb_audit_logging ? 1 : 0
-  name              = "/aws/storagegateway/${var.gateway_name}/smb-audit"
+  source            = "./modules/aws/cloudwatch/cloudwatch-log-group"
+  log_group_name    = "/aws/storagegateway/${var.gateway_name}/smb-audit"
   retention_in_days = 90
+  skip_destroy      = false
   tags              = local.common_tags
 }
 
-# CloudWatch Alarm: High Cache Dirty Percentage (> 80%)
-resource "aws_cloudwatch_metric_alarm" "sgw_cache_dirty" {
+# CloudWatch Alarm Module: High Cache Dirty Percentage (> 80%)
+module "sgw_cache_dirty_alarm" {
+  source              = "./modules/aws/cloudwatch/cloudwatch-alarm"
   alarm_name          = "${var.gateway_name}-high-cache-dirty-percent"
   comparison_operator = "GreaterThanThreshold"
   evaluation_periods  = 2
@@ -862,8 +865,9 @@ resource "aws_cloudwatch_metric_alarm" "sgw_cache_dirty" {
   tags = local.common_tags
 }
 
-# CloudWatch Alarm: Low Cache Hit Percentage (< 50%)
-resource "aws_cloudwatch_metric_alarm" "sgw_cache_hit" {
+# CloudWatch Alarm Module: Low Cache Hit Percentage (< 50%)
+module "sgw_cache_hit_alarm" {
+  source              = "./modules/aws/cloudwatch/cloudwatch-alarm"
   alarm_name          = "${var.gateway_name}-low-cache-hit-percent"
   comparison_operator = "LessThanThreshold"
   evaluation_periods  = 3
