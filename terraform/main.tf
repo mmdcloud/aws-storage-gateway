@@ -619,29 +619,21 @@ resource "google_dns_managed_zone" "corp_internal_forwarding" {
   }
 }
 
-# EBS Volume for Storage Gateway Local Cache (Min 150 GiB required by AWS)
-resource "aws_ebs_volume" "gateway_cache" {
+# EBS Volume & Attachment Module for Storage Gateway Local Cache (Min 150 GiB required by AWS)
+module "gateway_cache" {
+  source            = "./modules/aws/ebs"
+  name              = "storage-gateway-cache-disk"
   availability_zone = var.azs[0]
   size              = var.cache_disk_size
   type              = var.cache_disk_type
-  iops              = var.cache_disk_type == "gp3" ? var.cache_disk_iops : null
-  throughput        = var.cache_disk_type == "gp3" ? var.cache_disk_throughput : null
+  iops              = var.cache_disk_iops
+  throughput        = var.cache_disk_throughput
   encrypted         = var.cache_disk_encrypted
   kms_key_id        = var.cache_disk_kms_key_arn
-
-  tags = merge(
-    local.common_tags,
-    {
-      Name = "storage-gateway-cache-disk"
-    }
-  )
-}
-
-resource "aws_volume_attachment" "gateway_cache_attachment" {
-  device_name  = var.cache_disk_device_name
-  volume_id    = aws_ebs_volume.gateway_cache.id
-  instance_id  = module.gateway_instance.id
-  force_detach = true
+  instance_id       = module.gateway_instance.id
+  device_name       = var.cache_disk_device_name
+  force_detach      = true
+  tags              = local.common_tags
 }
 
 # IAM Role for Storage Gateway Service to access S3
@@ -795,7 +787,7 @@ module "storage_gateway" {
   gateway_vpc_endpoint = local.sgw_vpce_dns
   activation_key       = local.gateway_activation_key
   smb_guest_password   = var.smb_guest_password
-  cache_disk_node      = aws_volume_attachment.gateway_cache_attachment.device_name
+  cache_disk_node      = module.gateway_cache.device_name
   tags                 = local.common_tags
   smb_shares = [
     {
