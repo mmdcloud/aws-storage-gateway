@@ -19,8 +19,8 @@ output "size" {
 }
 
 output "device_name" {
-  description = "The device name exposed to the attached EC2 instance (null if unattached)"
-  value       = length(aws_volume_attachment.this) > 0 ? aws_volume_attachment.this[0].device_name : null
+  description = "The device name configured for the attached EC2 instance (null if unattached)"
+  value       = local.should_attach ? var.device_name : null
 }
 
 output "attachment_instance_id" {

@@ -53,6 +53,7 @@ module "gcp_vpc" {
   ip_cidr_ranges                  = var.source_vpc_ip_cidr_range
   region                          = var.gcp_region
   private_ip_google_access        = false
+  enable_flow_logs                = var.enable_vpc_flow_logs
   firewall_data = [
     {
       name          = "allow-smb"
@@ -630,6 +631,7 @@ module "gateway_cache" {
   throughput        = var.cache_disk_throughput
   encrypted         = var.cache_disk_encrypted
   kms_key_id        = var.cache_disk_kms_key_arn
+  create_attachment = true
   instance_id       = module.gateway_instance.id
   device_name       = var.cache_disk_device_name
   force_detach      = true
@@ -807,7 +809,8 @@ module "storage_gateway" {
 
   depends_on = [
     module.storagegateway_vpce,
-    module.s3_vpce
+    module.s3_vpce,
+    module.gateway_cache
   ]
 }
 
@@ -878,14 +881,26 @@ module "sgw_cache_hit_alarm" {
 # =============================================================================
 # Automated Out-of-Band S3 Cache Refresh Pipeline (EventBridge + Lambda)
 # =============================================================================
-# IAM Role & Policy Module for Cache Refresh Lambda
+data "aws_caller_identity" "current" {}
+
+# CloudWatch Log Group Module for Cache Refresh Lambda (enforces retention & scoped IAM)
+module "cache_refresh_lambda_log_group" {
+  count             = var.enable_automated_cache_refresh ? 1 : 0
+  source            = "./modules/aws/cloudwatch/cloudwatch-log-group"
+  log_group_name    = "/aws/lambda/${local.name_prefix}-s3-cache-refresh"
+  retention_in_days = 90
+  skip_destroy      = false
+  tags              = local.common_tags
+}
+
+# IAM Role & Scoped Least-Privilege Policy Module for Cache Refresh Lambda
 module "cache_refresh_lambda_role" {
   count              = var.enable_automated_cache_refresh ? 1 : 0
   source             = "./modules/aws/iam"
   role_name          = "${local.name_prefix}-cache-refresh-lambda-role"
   role_description   = "IAM role for Lambda function refreshing Storage Gateway cache on S3 changes"
   policy_name        = "${local.name_prefix}-cache-refresh-lambda-policy"
-  policy_description = "Allows Lambda to call RefreshCache on Storage Gateway and emit CloudWatch logs"
+  policy_description = "Least-privilege policy allowing Lambda to refresh the target SMB share cache and write to its log group"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -902,27 +917,29 @@ module "cache_refresh_lambda_role" {
     Version = "2012-10-17"
     Statement = [
       {
+        Sid    = "ScopedCloudWatchLogs"
         Effect = "Allow"
         Action = [
-          "logs:CreateLogGroup",
           "logs:CreateLogStream",
           "logs:PutLogEvents"
         ]
-        Resource = "arn:aws:logs:*:*:*"
+        Resource = [
+          module.cache_refresh_lambda_log_group[0].arn,
+          "${module.cache_refresh_lambda_log_group[0].arn}:*"
+        ]
       },
       {
+        Sid    = "ScopedStorageGatewayRefreshCache"
         Effect = "Allow"
         Action = [
           "storagegateway:RefreshCache"
         ]
-        Resource = "*"
+        Resource = module.storage_gateway.smb_share_arns
       }
     ]
   })
   tags = local.common_tags
 }
-
-data "aws_caller_identity" "current" {}
 
 locals {
   cache_refresh_rule_name = "${local.name_prefix}-s3-cache-refresh-rule"
@@ -955,6 +972,8 @@ module "cache_refresh_lambda" {
   ]
 
   tags = local.common_tags
+
+  depends_on = [module.cache_refresh_lambda_log_group]
 }
 
 # EventBridge Module to trigger Cache Refresh Lambda on S3 updates
@@ -977,4 +996,72 @@ module "cache_refresh_eventbridge" {
   })
 
   tags = local.common_tags
+}
+
+# =============================================================================
+# Network Auditing: AWS VPC Flow Logs to CloudWatch Logs
+# =============================================================================
+module "vpc_flow_logs_group" {
+  count             = var.enable_vpc_flow_logs ? 1 : 0
+  source            = "./modules/aws/cloudwatch/cloudwatch-log-group"
+  log_group_name    = "/aws/vpc/${local.name_prefix}-flow-logs"
+  retention_in_days = 90
+  skip_destroy      = false
+  tags              = local.common_tags
+}
+
+module "vpc_flow_logs_role" {
+  count              = var.enable_vpc_flow_logs ? 1 : 0
+  source             = "./modules/aws/iam"
+  role_name          = "${local.name_prefix}-vpc-flow-logs-role"
+  role_description   = "IAM role for AWS VPC Flow Logs delivery to CloudWatch Logs"
+  policy_name        = "${local.name_prefix}-vpc-flow-logs-policy"
+  policy_description = "Scoped policy allowing VPC Flow Logs to publish to the dedicated CloudWatch log group"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action = "sts:AssumeRole"
+        Effect = "Allow"
+        Principal = {
+          Service = "vpc-flow-logs.amazonaws.com"
+        }
+      }
+    ]
+  })
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "AllowFlowLogsDelivery"
+        Effect = "Allow"
+        Action = [
+          "logs:CreateLogStream",
+          "logs:PutLogEvents",
+          "logs:DescribeLogGroups",
+          "logs:DescribeLogStreams"
+        ]
+        Resource = [
+          module.vpc_flow_logs_group[0].arn,
+          "${module.vpc_flow_logs_group[0].arn}:*"
+        ]
+      }
+    ]
+  })
+  tags = local.common_tags
+}
+
+resource "aws_flow_log" "aws_vpc" {
+  count                = var.enable_vpc_flow_logs ? 1 : 0
+  iam_role_arn         = module.vpc_flow_logs_role[0].arn
+  log_destination      = module.vpc_flow_logs_group[0].arn
+  log_destination_type = "cloud-watch-logs"
+  traffic_type         = "ALL"
+  vpc_id               = module.vpc.vpc_id
+  tags = merge(
+    local.common_tags,
+    {
+      Name = "${local.name_prefix}-vpc-flow-logs"
+    }
+  )
 }

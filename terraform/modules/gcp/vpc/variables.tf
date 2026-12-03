@@ -17,3 +17,27 @@ variable "firewall_data" {
     }))
   }))
 }
+
+variable "enable_flow_logs" {
+  type        = bool
+  description = "Enable VPC Flow Logs on the GCP subnetworks"
+  default     = false
+}
+
+variable "flow_logs_aggregation_interval" {
+  type        = string
+  description = "Aggregation interval for GCP VPC Flow Logs"
+  default     = "INTERVAL_5_MIN"
+}
+
+variable "flow_logs_sampling" {
+  type        = number
+  description = "Sampling rate (0.0 to 1.0) for GCP VPC Flow Logs"
+  default     = 0.5
+}
+
+variable "flow_logs_metadata" {
+  type        = string
+  description = "Metadata configuration for GCP VPC Flow Logs"
+  default     = "INCLUDE_ALL_METADATA"
+}

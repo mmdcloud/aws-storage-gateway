@@ -66,6 +66,12 @@ variable "multi_attach_enabled" {
   default     = null
 }
 
+variable "create_attachment" {
+  type        = bool
+  description = "Whether to attach the EBS volume to an EC2 instance (defaults to true if device_name is provided)"
+  default     = null
+}
+
 variable "instance_id" {
   type        = string
   description = "ID of the EC2 instance to attach the volume to (leave null to create an unattached volume)"

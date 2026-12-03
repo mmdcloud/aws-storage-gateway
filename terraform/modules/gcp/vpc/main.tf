@@ -12,6 +12,15 @@ resource "google_compute_subnetwork" "subnets" {
   region                   = var.region
   network                  = google_compute_network.vpc.id
   private_ip_google_access = var.private_ip_google_access
+
+  dynamic "log_config" {
+    for_each = var.enable_flow_logs ? [1] : []
+    content {
+      aggregation_interval = var.flow_logs_aggregation_interval
+      flow_sampling        = var.flow_logs_sampling
+      metadata             = var.flow_logs_metadata
+    }
+  }
 }
 
 resource "google_compute_firewall" "firewall" {

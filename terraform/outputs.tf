@@ -79,6 +79,11 @@ output "cloudwatch_audit_log_group" {
   value       = var.enable_smb_audit_logging && length(module.sgw_smb_audit_log_group) > 0 ? module.sgw_smb_audit_log_group[0].arn : null
 }
 
+output "vpc_flow_logs_group_arn" {
+  description = "CloudWatch log group ARN for AWS VPC Flow Logs"
+  value       = var.enable_vpc_flow_logs && length(module.vpc_flow_logs_group) > 0 ? module.vpc_flow_logs_group[0].arn : null
+}
+
 # --- GCP Simulated On-Premise Client ---
 
 output "source_vm_name" {

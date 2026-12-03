@@ -506,3 +506,9 @@ variable "enable_smb_audit_logging" {
   description = "Enable CloudWatch log group and auditing on the Storage Gateway SMB file share"
   default     = true
 }
+
+variable "enable_vpc_flow_logs" {
+  type        = bool
+  description = "Enable VPC Flow Logs for both AWS VPC (to CloudWatch Logs) and GCP subnets"
+  default     = true
+}
